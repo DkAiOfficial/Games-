@@ -25,6 +25,14 @@ namespace MafiaHero.Core
         /// <summary>Fires with (final damage amount, source object).</summary>
         public event Action<float, GameObject> Damaged;
         public event Action Died;
+        /// <summary>Fires after ResetHealth (respawn).</summary>
+        public event Action Revived;
+
+        /// <summary>Global hook: any Health took damage (WantedManager uses this in Phase 4).</summary>
+        public static event Action<Health, float, GameObject> AnyDamaged;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => AnyDamaged = null;
 
         private void Awake()
         {
@@ -39,6 +47,7 @@ namespace MafiaHero.Core
             Current = Mathf.Max(0f, Current - finalDamage);
 
             Damaged?.Invoke(finalDamage, source);
+            AnyDamaged?.Invoke(this, finalDamage, source);
             HealthChanged?.Invoke(Normalized);
 
             if (Current <= 0f)
@@ -60,6 +69,7 @@ namespace MafiaHero.Core
             IsDead = false;
             Current = maxHealth;
             HealthChanged?.Invoke(Normalized);
+            Revived?.Invoke();
         }
 
         [ContextMenu("Debug/Take 10 Damage")]

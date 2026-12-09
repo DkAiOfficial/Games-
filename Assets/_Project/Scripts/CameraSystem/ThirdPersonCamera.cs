@@ -38,6 +38,9 @@ namespace MafiaHero.CameraSystem
         [SerializeField] private float fovSharpness = 3f;
 
         private Camera cam;
+        private float distanceMultiplier = 1f;
+        private float targetPivotHeight;
+        private float currentPivotHeight;
         private float yaw;
         private float pitch;
         private float currentDistance;
@@ -58,6 +61,8 @@ namespace MafiaHero.CameraSystem
             if (target) yaw = target.eulerAngles.y;
             pitch = startPitch;
             currentDistance = groundDistance;
+            if (targetPivotHeight <= 0f) targetPivotHeight = pivotHeight;
+            currentPivotHeight = targetPivotHeight;
             cam.fieldOfView = baseFov;
         }
 
@@ -83,9 +88,11 @@ namespace MafiaHero.CameraSystem
                         break;
                 }
             }
+            desired *= distanceMultiplier;
             currentDistance = Mathf.Lerp(currentDistance, desired, 1f - Mathf.Exp(-distanceSharpness * dt));
+            currentPivotHeight = Mathf.Lerp(currentPivotHeight, targetPivotHeight, 1f - Mathf.Exp(-distanceSharpness * dt));
 
-            Vector3 pivot = target.position + Vector3.up * pivotHeight;
+            Vector3 pivot = target.position + Vector3.up * currentPivotHeight;
             Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
             Vector3 dir = rot * Vector3.back;
             float dist = ResolveCollision(pivot, dir, currentDistance);
@@ -110,6 +117,13 @@ namespace MafiaHero.CameraSystem
                 best = Mathf.Min(best, hits[i].distance);
             }
             return Mathf.Max(minDistance, best);
+        }
+
+        /// <summary>Called by FormController: Robot form pulls the camera back and raises the pivot.</summary>
+        public void SetFormFraming(float distanceMul, float newPivotHeight)
+        {
+            distanceMultiplier = Mathf.Max(0.1f, distanceMul);
+            targetPivotHeight = newPivotHeight > 0f ? newPivotHeight : pivotHeight;
         }
 
         public void SetTarget(Transform newTarget, PlayerController controller)

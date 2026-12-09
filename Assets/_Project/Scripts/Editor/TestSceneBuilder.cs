@@ -10,28 +10,31 @@ using MafiaHero.CameraSystem;
 using MafiaHero.Controls;
 using MafiaHero.Core;
 using MafiaHero.Player;
+using MafiaHero.Powers;
+using MafiaHero.Testing;
 using MafiaHero.UI;
 using MafiaHero.World;
 
 namespace MafiaHero.EditorTools
 {
     /// <summary>
-    /// Menu: MafiaHero > Build Phase 1 Test Scene
-    /// Generates a fully wired test scene: city blocks, river with WaterZone, placeholder player,
-    /// third-person camera, minimap camera + RenderTexture, and the complete mobile HUD.
+    /// Menu: MafiaHero > Build Test Scene (Phase 1 + 2)
+    /// Generates a fully wired test scene: city blocks, river with WaterZone, placeholder player
+    /// (Superhero + Robot visuals, FormController, all 3 powers), TimeManager, test targets
+    /// (dummies, car, drone, crates), cameras, minimap and the complete mobile HUD.
     /// Safe to run again (it regenerates the scene file).
     /// </summary>
-    public static class Phase1SceneBuilder
+    public static class TestSceneBuilder
     {
         private const string Root = "Assets/_Project";
-        private const string ScenePath = Root + "/Scenes/Phase1_Test.unity";
+        private const string ScenePath = Root + "/Scenes/Phase2_Test.unity";
         private const string MinimapRtPath = Root + "/Art/MinimapRT.renderTexture";
 
         private static Font font;
         private static Sprite knobSprite;
         private static Sprite panelSprite;
 
-        [MenuItem("MafiaHero/Build Phase 1 Test Scene")]
+        [MenuItem("MafiaHero/Build Test Scene (Phase 1 + 2)")]
         public static void Build()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
@@ -60,6 +63,7 @@ namespace MafiaHero.EditorTools
             // ---------- Systems ----------
             var systems = new GameObject("GameSystems");
             var hub = systems.AddComponent<PlayerInputHub>();
+            systems.AddComponent<TimeManager>();
 
             // ---------- Player ----------
             var player = BuildPlayer(out Transform visualRoot);
@@ -72,9 +76,9 @@ namespace MafiaHero.EditorTools
             Set(player, "input", hub);
             Set(player, "visualRoot", visualRoot);
 
-            // ---------- Test markers for minimap red dots ----------
-            BuildTestEnemy("TestEnemy_PoliceDot_A", new Vector3(-45f, 1f, 18f));
-            BuildTestEnemy("TestEnemy_PoliceDot_B", new Vector3(35f, 1f, -25f));
+            // ---------- Phase 2 test targets (red dots on minimap) ----------
+            BuildTestTargets();
+            SetInt(player.GetComponent<EnergyBlastPower>(), "hitMask", ~((1 << minimapLayer) | (1 << 2)));
 
             // ---------- HUD ----------
             BuildHUD(hub, player, rt);
@@ -84,7 +88,7 @@ namespace MafiaHero.EditorTools
             AddSceneToBuild(ScenePath);
             AssetDatabase.SaveAssets();
 
-            Debug.Log("[MafiaHero] Phase 1 test scene built at " + ScenePath + ". Press Play!");
+            Debug.Log("[MafiaHero] Phase 1 + 2 test scene built at " + ScenePath + ". Press Play!");
         }
 
         // =====================================================================
@@ -154,7 +158,7 @@ namespace MafiaHero.EditorTools
         {
             var p = new GameObject("Player");
             p.tag = "Player";
-            p.transform.SetPositionAndRotation(new Vector3(-30f, 0.05f, 0f), Quaternion.Euler(0f, 90f, 0f));
+            p.transform.SetPositionAndRotation(new Vector3(-60f, 0.05f, -30f), Quaternion.identity);
 
             var cc = p.AddComponent<CharacterController>();
             cc.height = 2f;
@@ -171,18 +175,21 @@ namespace MafiaHero.EditorTools
             visualRoot.SetParent(p.transform, false);
             visualRoot.localPosition = new Vector3(0f, 1f, 0f);
 
-            // PlayerHumanPrefab slot -> replace this capsule with your realistic character later
+            // ===== PlayerHumanPrefab slot -> replace children with your realistic character later =====
+            var human = new GameObject("PlayerHumanPrefab").transform;
+            human.SetParent(visualRoot, false);
+
             var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            body.name = "PlayerHumanPrefab_Placeholder";
+            body.name = "Body_Placeholder";
             Object.DestroyImmediate(body.GetComponent<Collider>());
-            body.transform.SetParent(visualRoot, false);
+            body.transform.SetParent(human, false);
             body.transform.localScale = new Vector3(0.8f, 1f, 0.8f);
             body.GetComponent<Renderer>().sharedMaterial = Mat("M_Player_Suit", new Color(0.08f, 0.08f, 0.1f), 0.6f);
 
             var visor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             visor.name = "Visor_FacingIndicator";
             Object.DestroyImmediate(visor.GetComponent<Collider>());
-            visor.transform.SetParent(visualRoot, false);
+            visor.transform.SetParent(human, false);
             visor.transform.localPosition = new Vector3(0f, 0.6f, 0.3f);
             visor.transform.localScale = new Vector3(0.5f, 0.15f, 0.2f);
             visor.GetComponent<Renderer>().sharedMaterial = Mat("M_Player_Visor", new Color(1f, 0.75f, 0.1f), 0.9f);
@@ -190,22 +197,141 @@ namespace MafiaHero.EditorTools
             var sash = GameObject.CreatePrimitive(PrimitiveType.Cube);
             sash.name = "MafiaSash";
             Object.DestroyImmediate(sash.GetComponent<Collider>());
-            sash.transform.SetParent(visualRoot, false);
+            sash.transform.SetParent(human, false);
             sash.transform.localPosition = new Vector3(0f, 0.1f, 0f);
             sash.transform.localScale = new Vector3(0.85f, 0.12f, 0.85f);
             sash.GetComponent<Renderer>().sharedMaterial = Mat("M_Player_Sash", new Color(0.7f, 0.05f, 0.05f));
+
+            // ===== PlayerRobotPrefab slot (3.2 m tall, centered on VisualRoot) =====
+            var robot = BuildRobotVisual(visualRoot);
+            robot.SetActive(false);
+
+            var form = p.AddComponent<FormController>();
+            Set(form, "humanVisual", human.gameObject);
+            Set(form, "robotVisual", robot);
+
+            p.AddComponent<EnergyBlastPower>();
+            p.AddComponent<FreezePower>();
+            p.AddComponent<TimeStopPower>();
 
             p.AddComponent<MinimapIcon>().Configure(MinimapIcon.Shape.Arrow, Color.white, 7f);
             return pc;
         }
 
-        private static void BuildTestEnemy(string name, Vector3 pos)
+        private static GameObject BuildRobotVisual(Transform visualRoot)
         {
-            var e = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            e.name = name;
-            e.transform.position = pos;
-            e.GetComponent<Renderer>().sharedMaterial = Mat("M_Police_Placeholder", new Color(0.1f, 0.2f, 0.7f));
-            e.AddComponent<MinimapIcon>().Configure(MinimapIcon.Shape.Dot, Color.red, 5f);
+            var robot = new GameObject("PlayerRobotPrefab").transform;
+            robot.SetParent(visualRoot, false);
+            Material steel = Mat("M_Robot_Steel", new Color(0.55f, 0.58f, 0.62f), 0.7f);
+            Material dark = Mat("M_Robot_Dark", new Color(0.15f, 0.16f, 0.18f), 0.5f);
+            Material eye = Mat("M_Robot_Eye", new Color(1f, 0.25f, 0.1f), 0.9f);
+
+            // Local space: VisualRoot is at the body center (1.6 m), so y = -1.6 is the feet.
+            Part("Torso", robot, new Vector3(0f, 0.35f, 0f), new Vector3(1.4f, 1.3f, 0.9f), steel);
+            Part("Chest_Core", robot, new Vector3(0f, 0.45f, 0.46f), new Vector3(0.45f, 0.45f, 0.05f), eye);
+            Part("Head", robot, new Vector3(0f, 1.3f, 0f), new Vector3(0.6f, 0.5f, 0.6f), dark);
+            Part("Eye_Visor", robot, new Vector3(0f, 1.32f, 0.31f), new Vector3(0.45f, 0.12f, 0.05f), eye);
+            Part("Shoulder_L", robot, new Vector3(-0.95f, 0.95f, 0f), new Vector3(0.6f, 0.35f, 0.7f), dark);
+            Part("Shoulder_R", robot, new Vector3(0.95f, 0.95f, 0f), new Vector3(0.6f, 0.35f, 0.7f), dark);
+            Part("Arm_L", robot, new Vector3(-0.95f, 0.15f, 0f), new Vector3(0.4f, 1.3f, 0.45f), steel);
+            Part("Arm_R", robot, new Vector3(0.95f, 0.15f, 0f), new Vector3(0.4f, 1.3f, 0.45f), steel);
+            Part("Hips", robot, new Vector3(0f, -0.45f, 0f), new Vector3(1.1f, 0.35f, 0.7f), dark);
+            Part("Leg_L", robot, new Vector3(-0.35f, -1.05f, 0f), new Vector3(0.45f, 1.1f, 0.5f), steel);
+            Part("Leg_R", robot, new Vector3(0.35f, -1.05f, 0f), new Vector3(0.45f, 1.1f, 0.5f), steel);
+            return robot.gameObject;
+        }
+
+        private static GameObject Part(string name, Transform parent, Vector3 pos, Vector3 scale, Material m)
+        {
+            return Box(name, parent, pos, scale, m, false);
+        }
+
+        private static void BuildTestTargets()
+        {
+            var root = new GameObject("Phase2_TestTargets").transform;
+            Material civ = Mat("M_Civilian_Placeholder", new Color(0.9f, 0.55f, 0.2f));
+            Material carBody = Mat("M_Car_Placeholder", new Color(0.1f, 0.2f, 0.65f));
+            Material carTop = Mat("M_Car_Roof", new Color(0.92f, 0.92f, 0.95f));
+            Material siren = Mat("M_Car_Siren", new Color(1f, 0.1f, 0.1f), 0.9f);
+            Material droneMat = Mat("M_Drone_Placeholder", new Color(0.2f, 0.2f, 0.22f), 0.6f);
+            Material crateMat = Mat("M_Crate", new Color(0.55f, 0.38f, 0.2f));
+
+            // ---- Pedestrian dummies ----
+            Vector3[] dummyPos = { new Vector3(-64f, 1f, -12f), new Vector3(-57f, 1f, -8f), new Vector3(-62f, 1f, -3f) };
+            for (int i = 0; i < dummyPos.Length; i++)
+            {
+                var d = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                d.name = "TestDummy_" + (i + 1);
+                d.transform.SetParent(root, false);
+                d.transform.position = dummyPos[i];
+                d.GetComponent<Renderer>().sharedMaterial = civ;
+                var rb = d.AddComponent<Rigidbody>();
+                rb.mass = 70f;
+                d.AddComponent<Health>();
+                var ai = d.AddComponent<TestDummyAI>();
+                var fr = d.AddComponent<Freezable>();
+                SetArray(fr, "behavioursToDisable", new Object[] { ai });
+                d.AddComponent<TestRespawner>();
+                d.AddComponent<MinimapIcon>().Configure(MinimapIcon.Shape.Dot, Color.red, 5f);
+            }
+
+            // ---- Test car (PoliceCarPrefab slot placeholder) ----
+            var car = new GameObject("TestCar_Placeholder");
+            car.transform.SetParent(root, false);
+            car.transform.position = new Vector3(-60f, 0f, 3f);
+            car.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+            var carBox = car.AddComponent<BoxCollider>();
+            carBox.center = new Vector3(0f, 0.75f, 0f);
+            carBox.size = new Vector3(2f, 1.5f, 4.4f);
+            Part("Body", car.transform, new Vector3(0f, 0.6f, 0f), new Vector3(2f, 0.8f, 4.4f), carBody);
+            Part("Cabin", car.transform, new Vector3(0f, 1.25f, -0.2f), new Vector3(1.8f, 0.55f, 2.2f), carTop);
+            Part("Siren", car.transform, new Vector3(0f, 1.6f, -0.2f), new Vector3(1f, 0.15f, 0.3f), siren);
+            var carRb = car.AddComponent<Rigidbody>();
+            carRb.isKinematic = true;
+            var carHp = car.AddComponent<Health>();
+            SetFloat(carHp, "maxHealth", 150f);
+            var mover = car.AddComponent<TestPatrolMover>();
+            var carFr = car.AddComponent<Freezable>();
+            SetArray(carFr, "behavioursToDisable", new Object[] { mover });
+            var carResp = car.AddComponent<TestRespawner>();
+            SetBool(carResp, "explodeAndHide", true);
+            car.AddComponent<MinimapIcon>().Configure(MinimapIcon.Shape.Dot, Color.red, 6f);
+
+            // ---- Test drone (DronePrefab slot placeholder) ----
+            var drone = new GameObject("TestDrone_Placeholder");
+            drone.transform.SetParent(root, false);
+            drone.transform.position = new Vector3(-56f, 7f, -16f);
+            var dBox = drone.AddComponent<BoxCollider>();
+            dBox.size = new Vector3(1.6f, 0.4f, 1.6f);
+            Part("Body", drone.transform, Vector3.zero, new Vector3(0.8f, 0.25f, 0.8f), droneMat);
+            Part("Eye", drone.transform, new Vector3(0f, -0.05f, 0.41f), new Vector3(0.25f, 0.1f, 0.05f), siren);
+            var rotors = new Transform[4];
+            Vector3[] rp = { new Vector3(0.6f, 0.15f, 0.6f), new Vector3(-0.6f, 0.15f, 0.6f), new Vector3(0.6f, 0.15f, -0.6f), new Vector3(-0.6f, 0.15f, -0.6f) };
+            for (int i = 0; i < 4; i++)
+                rotors[i] = Part("Rotor_" + (i + 1), drone.transform, rp[i], new Vector3(0.7f, 0.03f, 0.08f), droneMat).transform;
+            var dHp = drone.AddComponent<Health>();
+            SetFloat(dHp, "maxHealth", 60f);
+            var hover = drone.AddComponent<TestDroneHover>();
+            SetArray(hover, "rotors", rotors);
+            var dFr = drone.AddComponent<Freezable>();
+            SetArray(dFr, "behavioursToDisable", new Object[] { hover });
+            var dResp = drone.AddComponent<TestRespawner>();
+            SetBool(dResp, "explodeAndHide", true);
+            drone.AddComponent<MinimapIcon>().Configure(MinimapIcon.Shape.Dot, Color.red, 4f);
+
+            // ---- Destructible crates (physics props) ----
+            for (int i = 0; i < 6; i++)
+            {
+                int row = i < 3 ? 0 : (i < 5 ? 1 : 2);
+                float x = -51f + (i < 3 ? (i - 1) * 1.3f : (i < 5 ? (i - 3.5f) * 1.3f : 0f));
+                var c = Box("Crate_" + (i + 1), root, new Vector3(x, 0.6f + row * 1.2f, -24f), Vector3.one * 1.2f, crateMat);
+                var rb = c.AddComponent<Rigidbody>();
+                rb.mass = 15f;
+                var hp = c.AddComponent<Health>();
+                SetFloat(hp, "maxHealth", 40f);
+                c.AddComponent<DestructibleProp>();
+                c.AddComponent<Freezable>();
+            }
         }
 
         // =====================================================================
@@ -353,9 +479,28 @@ namespace MafiaHero.EditorTools
             var jump = RoundButton("Btn_Jump", cluster, new Vector2(-560f, 90f), 110f, "JUMP", new Color(0.25f, 0.25f, 0.28f, 0.85f), out _);
             var freeze = RoundButton("Btn_Freeze", cluster, new Vector2(-370f, 300f), 120f, "FREEZE", new Color(0.1f, 0.55f, 0.8f, 0.9f), out _);
             var timeStop = RoundButton("Btn_TimeStop", cluster, new Vector2(-230f, 420f), 120f, "TIME\nSTOP", new Color(0.5f, 0.25f, 0.85f, 0.9f), out _);
-            var robot = RoundButton("Btn_RobotTransform", cluster, new Vector2(-85f, 420f), 110f, "ROBOT", new Color(0.4f, 0.45f, 0.5f, 0.9f), out _);
+            var robot = RoundButton("Btn_RobotTransform", cluster, new Vector2(-85f, 420f), 110f, "ROBOT", new Color(0.4f, 0.45f, 0.5f, 0.9f), out Text robotLbl);
             var flyUp = RoundHold("Btn_FlyUp", cluster, new Vector2(-740f, 290f), 110f, "FLY\nUP", new Color(0.15f, 0.6f, 0.4f, 0.9f), out Text upLbl);
             var flyDown = RoundHold("Btn_FlyDown", cluster, new Vector2(-740f, 150f), 110f, "FLY\nDOWN", new Color(0.15f, 0.6f, 0.4f, 0.9f), out Text downLbl);
+
+            // ---- Cooldown overlays (Phase 2) ----
+            CooldownOverlay(blast, player.GetComponent<EnergyBlastPower>());
+            CooldownOverlay(freeze, player.GetComponent<FreezePower>());
+            CooldownOverlay(timeStop, player.GetComponent<TimeStopPower>());
+            CooldownOverlay(robot, player.GetComponent<FormController>());
+
+            // ---- Crosshair (aim reference for Blast / Freeze) ----
+            var cross = Rect("Crosshair", canvasGo.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(16f, 16f));
+            AddImage(cross, new Color(1f, 1f, 1f, 0.8f), knobSprite, false);
+
+            // ---- Time Stop screen tint + countdown (behind everything) ----
+            var tint = Stretch("TimeStopOverlay", canvasGo.transform, Vector2.zero, Vector2.one);
+            tint.SetAsFirstSibling();
+            var tintImg = AddImage(tint, new Color(0.45f, 0.35f, 0.9f, 0.28f), null, false);
+            tintImg.enabled = false;
+            var countdown = Rect("TimeStopCountdown", safe, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -140f), new Vector2(800f, 70f));
+            var countdownText = AddText(countdown, "", 46, TextAnchor.MiddleCenter, new Color(0.85f, 0.8f, 1f));
+            countdownText.enabled = false;
 
             // ---- HUDManager wiring ----
             var hud = canvasGo.AddComponent<HUDManager>();
@@ -381,6 +526,32 @@ namespace MafiaHero.EditorTools
             Set(hud, "freezeButton", freeze);
             Set(hud, "timeStopButton", timeStop);
             Set(hud, "robotButton", robot);
+            Set(hud, "robotButtonLabel", robotLbl);
+            Set(hud, "formController", player.GetComponent<FormController>());
+            Set(hud, "timeStopOverlay", tintImg);
+            Set(hud, "timeStopCountdown", countdownText);
+        }
+
+        private static void CooldownOverlay(Button button, MonoBehaviour source)
+        {
+            var rt = (RectTransform)button.transform;
+            var overlay = Stretch("CooldownOverlay", rt, Vector2.zero, Vector2.one);
+            overlay.SetSiblingIndex(0); // above button image, below label
+            var img = AddImage(overlay, new Color(0f, 0f, 0f, 0.6f), knobSprite, false);
+            img.type = Image.Type.Filled;
+            img.fillMethod = Image.FillMethod.Radial360;
+            img.fillOrigin = (int)Image.Origin360.Top;
+            img.fillClockwise = false;
+            img.fillAmount = 0f;
+            img.enabled = false;
+
+            var cdRt = Stretch("CooldownText", rt, new Vector2(0f, 0f), new Vector2(1f, 0.38f));
+            var cdText = AddText(cdRt, "", 18, TextAnchor.MiddleCenter, new Color(1f, 1f, 0.7f));
+
+            var ui = button.gameObject.AddComponent<PowerButtonUI>();
+            Set(ui, "cooldownSource", source);
+            Set(ui, "cooldownOverlay", img);
+            Set(ui, "cooldownText", cdText);
         }
 
         private static void AddInputModule(GameObject es)
@@ -596,6 +767,24 @@ namespace MafiaHero.EditorTools
             var p = so.FindProperty(property);
             if (p == null) return;
             p.intValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetFloat(Object target, string property, float value)
+        {
+            var so = new SerializedObject(target);
+            var p = so.FindProperty(property);
+            if (p == null) { Debug.LogError($"[MafiaHero] Property '{property}' not found on {target.GetType().Name}"); return; }
+            p.floatValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetBool(Object target, string property, bool value)
+        {
+            var so = new SerializedObject(target);
+            var p = so.FindProperty(property);
+            if (p == null) { Debug.LogError($"[MafiaHero] Property '{property}' not found on {target.GetType().Name}"); return; }
+            p.boolValue = value;
             so.ApplyModifiedPropertiesWithoutUndo();
         }
 

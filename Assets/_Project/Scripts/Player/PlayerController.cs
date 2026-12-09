@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using MafiaHero.Controls;
+using MafiaHero.Core;
 using MafiaHero.World;
 
 namespace MafiaHero.Player
@@ -56,6 +57,8 @@ namespace MafiaHero.Player
         [Tooltip("Upward velocity when pressing Jump at the surface (climb out onto a bank).")]
         [SerializeField] private float waterExitJumpVelocity = 11f;
         [SerializeField] private float waterReentryCooldown = 0.5f;
+        [Tooltip("Speed factor for forms that cannot swim (Robot walks on the riverbed).")]
+        [SerializeField] private float underwaterWalkFactor = 0.6f;
 
         [Header("Supersonic Flight")]
         [SerializeField] private bool canFly = true;
@@ -91,8 +94,14 @@ namespace MafiaHero.Player
         public float WaterSurfaceY => waterSurfaceY;
         public float Altitude => transform.position.y;
 
-        /// <summary>Multiplier used by forms (Robot form will lower it in Phase 2).</summary>
+        // ---- Form modifiers (set by FormController) ----
         public float SpeedMultiplier { get; set; } = 1f;
+        public float GravityMultiplier { get; set; } = 1f;
+        public float JumpMultiplier { get; set; } = 1f;
+        public float FlightSpeedMultiplier { get; set; } = 1f;
+        public bool CanSupersonic { get; set; } = true;
+        public bool CanSwim { get; set; } = true;
+        public float PushPower { get; set; } = 2f;
         public bool CanFly { get => canFly; set => canFly = value; }
         /// <summary>When true all movement input is ignored (Busted / cutscenes).</summary>
         public bool InputLocked { get; set; }
@@ -160,20 +169,23 @@ namespace MafiaHero.Player
             bool grounded = cc.isGrounded;
             if (grounded && vertical < 0f) vertical = -2f; // keep snapped to ground / slopes
 
-            float targetSpeed = (boost ? sprintSpeed : walkSpeed) * SpeedMultiplier;
+            bool submerged = inWater && Depth >= enterDepth; // only possible here when CanSwim == false
+            float g = gravity * GravityMultiplier * (submerged ? 0.5f : 1f);
+
+            float targetSpeed = (boost ? sprintSpeed : walkSpeed) * SpeedMultiplier * (submerged ? underwaterWalkFactor : 1f);
             Vector3 desired = CameraRelative(move, true) * targetSpeed;
             float accel = grounded ? groundAcceleration : airControlAcceleration;
             planar = Vector3.MoveTowards(planar, desired, accel * dt);
 
             if (jump && grounded)
-                vertical = Mathf.Sqrt(2f * jumpHeight * -gravity);
+                vertical = Mathf.Sqrt(2f * jumpHeight * JumpMultiplier * -g);
 
-            vertical = Mathf.Max(vertical + gravity * dt, -maxFallSpeed);
+            vertical = Mathf.Max(vertical + g * dt, -maxFallSpeed * (submerged ? 0.3f : 1f));
 
             Move(dt);
             FaceDirection(planar, dt);
 
-            if (inWater && reentryTimer <= 0f && Depth >= enterDepth)
+            if (CanSwim && inWater && reentryTimer <= 0f && Depth >= enterDepth)
                 SetState(MoveState.Swim);
         }
 
@@ -219,17 +231,17 @@ namespace MafiaHero.Player
             if (launchTimer > 0f) launchTimer -= dt;
 
             Vector3 dir = CameraRelative(move, !pitchFollowsCamera);
-            bool pushing = move.magnitude > 0.85f || (boost && move.sqrMagnitude > 0.01f);
+            bool pushing = CanSupersonic && (move.magnitude > 0.85f || (boost && move.sqrMagnitude > 0.01f));
 
             supersonicBlend = pushing
                 ? Mathf.MoveTowards(supersonicBlend, 1f, dt / Mathf.Max(0.05f, supersonicRampTime) * (boost ? 3f : 1f))
                 : Mathf.MoveTowards(supersonicBlend, 0f, dt * 1.5f);
 
-            float speed = Mathf.Lerp(cruiseSpeed, supersonicSpeed, supersonicBlend * supersonicBlend) * SpeedMultiplier;
+            float speed = Mathf.Lerp(cruiseSpeed, supersonicSpeed, supersonicBlend * supersonicBlend) * FlightSpeedMultiplier;
             Vector3 targetVel = dir * speed;
 
             float vInput = (up ? 1f : 0f) - (down ? 1f : 0f);
-            targetVel.y += vInput * verticalFlySpeed * (1f + supersonicBlend);
+            targetVel.y += vInput * verticalFlySpeed * Mathf.Max(0.5f, FlightSpeedMultiplier) * (1f + supersonicBlend);
 
             float k = 1f - Mathf.Exp(-flightResponsiveness * dt);
             Vector3 newVel = Vector3.Lerp(Velocity, targetVel, k);
@@ -250,7 +262,7 @@ namespace MafiaHero.Player
             {
                 if ((flags & CollisionFlags.Below) != 0)
                     SetState(MoveState.Ground);                       // Land on ground / roof
-                else if (inWater && Depth > enterDepth)
+                else if (CanSwim && inWater && Depth > enterDepth)
                     SetState(MoveState.Swim);                         // Dive into water from the air
             }
         }
@@ -288,6 +300,29 @@ namespace MafiaHero.Player
         }
 
         public void ForceState(MoveState state) => SetState(state);
+
+        /// <summary>Instantly turn to face a horizontal direction (used by powers when aiming).</summary>
+        public void FaceTowards(Vector3 direction)
+        {
+            direction.y = 0f;
+            if (direction.sqrMagnitude < 1e-4f) return;
+            transform.rotation = Quaternion.LookRotation(direction);
+            lastYaw = transform.eulerAngles.y;
+        }
+
+        // Shove physics props / debris on contact (Robot form pushes much harder).
+        private void OnControllerColliderHit(ControllerColliderHit hit)
+        {
+            Rigidbody body = hit.collider.attachedRigidbody;
+            if (!body || body.isKinematic || PushPower <= 0f) return;
+            if (hit.moveDirection.y < -0.3f) return; // standing on it
+
+            Vector3 push = new Vector3(hit.moveDirection.x, 0f, hit.moveDirection.z);
+            float speedFactor = Mathf.Clamp(planar.magnitude / Mathf.Max(1f, walkSpeed), 0.5f, 3f);
+            Vector3 current = PhysicsCompat.GetVelocity(body);
+            Vector3 target = push * PushPower * speedFactor;
+            PhysicsCompat.SetVelocity(body, new Vector3(target.x, current.y, target.z));
+        }
 
         // =============================== HELPERS ===============================
         private void SetState(MoveState next)

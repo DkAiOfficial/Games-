@@ -3,6 +3,7 @@ using UnityEngine.UI;
 using MafiaHero.Controls;
 using MafiaHero.Core;
 using MafiaHero.Player;
+using MafiaHero.Powers;
 
 namespace MafiaHero.UI
 {
@@ -22,6 +23,7 @@ namespace MafiaHero.UI
         [SerializeField] private PlayerController player;
         [SerializeField] private Health playerHealth;
         [SerializeField] private PlayerInputHub input;
+        [SerializeField] private FormController formController;
 
         [Header("Top-Left")]
         [SerializeField] private RectTransform healthFill;
@@ -52,10 +54,17 @@ namespace MafiaHero.UI
         [SerializeField] private Button freezeButton;
         [SerializeField] private Button timeStopButton;
         [SerializeField] private Button robotButton;
+        [SerializeField] private Text robotButtonLabel;
+
+        [Header("Time Stop")]
+        [SerializeField] private Image timeStopOverlay;
+        [SerializeField] private Text timeStopCountdown;
+        [SerializeField] private Color timeStopTint = new Color(0.45f, 0.35f, 0.9f, 0.28f);
 
         public int WantedLevel { get; private set; }
 
         private float toastTimer;
+        private PowerBase[] powers;
 
         private void Awake()
         {
@@ -63,6 +72,8 @@ namespace MafiaHero.UI
             if (!input) input = FindFirstObjectByType<PlayerInputHub>();
             if (!player) player = FindFirstObjectByType<PlayerController>();
             if (!playerHealth && player) playerHealth = player.GetComponent<Health>();
+            if (!formController && player) formController = player.GetComponent<FormController>();
+            powers = player ? player.GetComponents<PowerBase>() : new PowerBase[0];
         }
 
         private void Start()
@@ -90,7 +101,17 @@ namespace MafiaHero.UI
                 SetHealth(playerHealth.Normalized);
             }
 
-            SetForm("MAFIA HERO");
+            if (formController)
+            {
+                formController.FormChanged += OnFormChanged;
+                formController.Failed += OnPowerFailed;
+            }
+            foreach (var p in powers) p.Failed += OnPowerFailed;
+            OnFormChanged(formController ? formController.CurrentForm : PlayerForm.Superhero);
+
+            TimeManager.OnTimeStop += OnTimeStopChanged;
+            OnTimeStopChanged(TimeManager.IsTimeStopped);
+
             SetObjective(defaultObjective);
             SetWanted(0);
             if (toastText) toastText.text = string.Empty;
@@ -101,6 +122,13 @@ namespace MafiaHero.UI
             if (input) input.ActionUnavailable -= OnActionUnavailable;
             if (player) player.StateChanged -= OnPlayerStateChanged;
             if (playerHealth) playerHealth.HealthChanged -= SetHealth;
+            if (formController)
+            {
+                formController.FormChanged -= OnFormChanged;
+                formController.Failed -= OnPowerFailed;
+            }
+            if (powers != null) foreach (var p in powers) if (p) p.Failed -= OnPowerFailed;
+            TimeManager.OnTimeStop -= OnTimeStopChanged;
             if (Instance == this) Instance = null;
         }
 
@@ -114,6 +142,7 @@ namespace MafiaHero.UI
 
             UpdateSpeed();
             UpdateSiren();
+            UpdateTimeStop();
 
             if (toastTimer > 0f)
             {
@@ -161,6 +190,43 @@ namespace MafiaHero.UI
         private void OnActionUnavailable(string actionName)
         {
             ShowToast(actionName + " - Phase 2 me unlock hoga");
+        }
+
+        private void OnPowerFailed(string message) => ShowToast(message, 1.5f);
+
+        private void OnFormChanged(PlayerForm form)
+        {
+            string formName = formController ? formController.Current.displayName
+                : (form == PlayerForm.Robot ? "HEAVY ROBOT" : "MAFIA HERO");
+            SetForm(formName);
+            if (robotButtonLabel) robotButtonLabel.text = form == PlayerForm.Robot ? "HERO" : "ROBOT";
+            if (formText)
+                formText.color = form == PlayerForm.Robot ? new Color(1f, 0.55f, 0.2f) : new Color(1f, 0.8f, 0.2f);
+        }
+
+        private void OnTimeStopChanged(bool stopped)
+        {
+            if (timeStopOverlay) timeStopOverlay.enabled = stopped;
+            if (timeStopCountdown)
+            {
+                timeStopCountdown.enabled = stopped;
+                if (!stopped) timeStopCountdown.text = string.Empty;
+            }
+            if (stopped) ShowToast("TIME STOP! Duniya ruk gayi hai", 2f);
+        }
+
+        private void UpdateTimeStop()
+        {
+            if (!TimeManager.IsTimeStopped || !TimeManager.Instance) return;
+            float remaining = TimeManager.Instance.Remaining;
+            if (timeStopCountdown) timeStopCountdown.text = $"TIME STOP  {remaining:0.0}s";
+            if (timeStopOverlay)
+            {
+                float pulse = 0.85f + Mathf.Sin(Time.time * 6f) * 0.15f;
+                Color c = timeStopTint;
+                c.a *= remaining < 2f ? pulse * (0.5f + 0.5f * Mathf.Repeat(Time.time * 4f, 1f)) : pulse;
+                timeStopOverlay.color = c;
+            }
         }
 
         private void OnPlayerStateChanged(MoveState state)
