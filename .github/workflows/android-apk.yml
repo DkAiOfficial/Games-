@@ -1,0 +1,101 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_name:
+        description: "Release ka naam (e.g. Phase 2 Preview)"
+        required: false
+        default: "Test Build"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Unity Android build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check Unity secrets
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$UNITY_LICENSE" ] && missing="$missing UNITY_LICENSE"
+          [ -z "$UNITY_EMAIL" ] && missing="$missing UNITY_EMAIL"
+          [ -z "$UNITY_PASSWORD" ] && missing="$missing UNITY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing. README > Android APK section dekho."
+            exit 1
+          fi
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-Android-
+
+      - name: Build APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          buildName: MafiaHero
+          buildsPath: build
+          buildMethod: MafiaHero.EditorTools.AndroidBuild.BuildFromCI
+          androidExportType: androidPackage
+
+      - name: Collect APK
+        id: apk
+        run: |
+          apk=$(sudo find build -name "*.apk" | head -n 1)
+          if [ -z "$apk" ]; then echo "::error::APK nahi mila"; exit 1; fi
+          mkdir -p out
+          sudo cp "$apk" "out/MafiaHero-build${{ github.run_number }}.apk"
+          sudo chown -R "$USER" out
+          ls -lh out
+          echo "file=out/MafiaHero-build${{ github.run_number }}.apk" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MafiaHero-APK
+          path: ${{ steps.apk.outputs.file }}
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
+          name: ${{ github.ref_type == 'tag' && github.ref_name || format('Mafia Hero - {0} #{1}', inputs.release_name, github.run_number) }}
+          prerelease: true
+          files: ${{ steps.apk.outputs.file }}
+          body: |
+            Mafia Hero Android test APK (Phase 1 + 2 test scene).
+            Phone par install karne ke liye "Install unknown apps" allow karein.
+            Commit: ${{ github.sha }}

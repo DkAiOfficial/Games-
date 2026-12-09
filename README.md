@@ -196,3 +196,30 @@ Transform par: shrink, particle burst, model swap, grow (lagbhag 0.6 s, tab tak 
 2. Placeholder children (`Body_Placeholder`, `Visor_FacingIndicator`, `MafiaSash`, ya robot ke box parts) delete kar do.
 3. Model ka collider hata do (CharacterController hi collision handle karta hai).
 4. `Player` ko `Assets/_Project/Prefabs/Player/PlayerHumanPrefab.prefab` ke naam se save karo.
+
+
+## Android APK (GitHub Actions)
+
+APK automatic banta hai GitHub Actions + [GameCI](https://game.ci/docs/github/activation) se. Workflow: `.github/workflows/android-apk.yml`.
+
+### Ek baar ka setup (Unity Personal license, free)
+1. PC par Unity Hub install karo aur apne Unity account se login karo.
+2. `Preferences > Licenses > Add > Get a free personal license` dabao.
+3. License file kholo:
+   - Windows: `C:\ProgramData\Unity\Unity_lic.ulf`
+   - Mac: `/Library/Application Support/Unity/Unity_lic.ulf`
+   - Linux: `~/.local/share/unity3d/Unity/Unity_lic.ulf`
+4. GitHub repo me `Settings > Secrets and variables > Actions > New repository secret` me jaakar ye 3 secrets banao:
+   - `UNITY_LICENSE`: `.ulf` file ka poora content
+   - `UNITY_EMAIL`: Unity account ka email
+   - `UNITY_PASSWORD`: Unity account ka password
+5. Unity Hub se sign out kar do, taaki license seat CI ke liye free rahe.
+
+### Build chalana
+- `Actions > Build Android APK > Run workflow`, ya ek `v*` tag push karo (e.g. `v0.2.0`).
+- Lagbhag 30-60 min me (pehli baar IL2CPP build slow hota hai) APK **Releases** me aa jaayega, aur Actions artifact `MafiaHero-APK` me bhi milega.
+- Phone par APK download karo aur "Install unknown apps" allow karke install karo.
+
+Local build: Unity me Android module install karke **MafiaHero > Build Android APK** chalao. APK `Build/Android/MafiaHero.apk` me milega.
+
+APK settings: package `com.dkaiofficial.mafiahero`, IL2CPP, ARM64 + ARMv7, Android 7.0+ (API 24), landscape, 60 FPS, debug-signed (sideload ke liye).
