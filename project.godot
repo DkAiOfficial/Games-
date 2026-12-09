@@ -1,0 +1,50 @@
+; Engine configuration file.
+; Godot 4.7 project - Mafia Hero (open-world superhero action)
+
+config_version=5
+
+[application]
+
+config/name="Mafia Hero"
+config/description="3D open-world mafia superhero action game (GTA x Prototype inspired)."
+config/version="0.2.0"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[autoload]
+
+GameEvents="*res://scripts/core/game_events.gd"
+TimeManager="*res://scripts/core/time_manager.gd"
+InputHub="*res://scripts/core/input_hub.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[layer_names]
+
+3d_physics/layer_1="World"
+3d_physics/layer_2="Player"
+3d_physics/layer_3="Targets"
+3d_render/layer_20="Minimap"
+
+[physics]
+
+common/physics_ticks_per_second=60
+3d/physics_engine="Jolt Physics"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=1

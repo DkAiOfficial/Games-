@@ -27,3 +27,9 @@
 .idea/
 .DS_Store
 crashlytics-build.properties
+
+# Godot
+.godot/
+/build/
+*.keystore
+export_credentials.cfg
